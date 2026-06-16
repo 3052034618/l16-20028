@@ -604,67 +604,62 @@ class Tokenizer:
                              change_end_new: int,
                              old_tokens: List[Token],
                              show_skipped: bool = False) -> List[Token]:
-        def _find_safe_rescan_start(text: str, change_start: int, tokens: List[Token]) -> int:
-            if not tokens:
-                return 0
-            for tok in reversed(tokens):
-                if tok.start.offset < change_start:
-                    if tok.start.offset == 0:
-                        return 0
-                    prev_offset = tok.start.offset
-                    line_starts = []
-                    offset = 0
-                    for line in text.splitlines(True):
-                        line_starts.append(offset)
-                        offset += len(line)
-                    for i, ls in enumerate(line_starts):
-                        if ls == prev_offset:
-                            if i > 0:
-                                return line_starts[i - 1]
-                            return 0
-                    return prev_offset
-            return 0
-
-        def _find_affected_end(new_text: str, change_end_new: int) -> int:
-            nl_pos = new_text.find('\n', change_end_new)
-            if nl_pos == -1:
-                return len(new_text)
-            return nl_pos + 1
-
         if old_text == new_text:
             return old_tokens
 
-        rescan_start = _find_safe_rescan_start(old_text, change_start, old_tokens)
-        rescan_end = _find_affected_end(new_text, change_end_new)
+        delta = change_end_new - change_end_old
 
-        before_tokens = []
-        for tok in old_tokens:
-            if tok.end.offset <= rescan_start:
-                before_tokens.append(tok)
-            else:
+        rescan_start = 0
+        for line in old_text.splitlines(True):
+            if len(line) + rescan_start > change_start:
                 break
+            rescan_start += len(line)
+
+        rescan_end = len(new_text)
+        nl = new_text.find('\n', change_end_new)
+        if nl >= 0:
+            rescan_end = nl + 1
+
+        before_tokens = [tok for tok in old_tokens if tok.end.offset <= rescan_start]
 
         rescan_text = new_text[rescan_start:rescan_end]
         rescan_tokens = self.tokenize(rescan_text, show_skipped=show_skipped)
 
+        prefix_text = new_text[:rescan_start]
+        line_offset_count = prefix_text.count('\n')
+
         for tok in rescan_tokens:
             tok.start = Position(
-                line=tok.start.line,
+                line=tok.start.line + line_offset_count,
                 column=tok.start.column,
                 offset=tok.start.offset + rescan_start
             )
             tok.end = Position(
-                line=tok.end.line,
+                line=tok.end.line + line_offset_count,
                 column=tok.end.column,
                 offset=tok.end.offset + rescan_start
             )
 
-        after_tokens = []
-        for tok in old_tokens:
-            if tok.start.offset >= rescan_end:
-                after_tokens.append(tok)
+        after_tokens_raw = [tok for tok in old_tokens if tok.start.offset >= rescan_end - delta]
 
-        return before_tokens + rescan_tokens + after_tokens
+        for tok in after_tokens_raw:
+            new_start_offset = tok.start.offset + delta
+            new_end_offset = tok.end.offset + delta
+
+            new_prefix = new_text[:new_start_offset]
+            new_start_line = new_prefix.count('\n') + 1
+            last_nl = new_prefix.rfind('\n')
+            new_start_col = new_start_offset - last_nl if last_nl >= 0 else new_start_offset + 1
+
+            new_prefix_end = new_text[:new_end_offset]
+            new_end_line = new_prefix_end.count('\n') + 1
+            last_nl_end = new_prefix_end.rfind('\n')
+            new_end_col = new_end_offset - last_nl_end if last_nl_end >= 0 else new_end_offset + 1
+
+            tok.start = Position(line=new_start_line, column=new_start_col, offset=new_start_offset)
+            tok.end = Position(line=new_end_line, column=new_end_col, offset=new_end_offset)
+
+        return before_tokens + rescan_tokens + after_tokens_raw
 
     @staticmethod
     def _token_category(tok: Token) -> str:
@@ -767,6 +762,98 @@ class Tokenizer:
 <pre>{body}</pre>
 </body>
 </html>"""
+
+    _LSP_SCOPES: Dict[str, str] = {
+        "keyword": "keyword",
+        "string": "string",
+        "number": "constant.numeric",
+        "operator": "keyword.operator",
+        "delimiter": "punctuation",
+        "punctuation": "punctuation",
+        "identifier": "variable",
+        "comment": "comment",
+        "whitespace": "",
+        "plain": "source",
+    }
+
+    _VS_CODE_TOKEN_TYPES: Dict[str, str] = {
+        "keyword": "keyword",
+        "string": "string",
+        "number": "number",
+        "operator": "operator",
+        "delimiter": "delimiter",
+        "punctuation": "delimiter",
+        "identifier": "variable",
+        "comment": "comment",
+        "whitespace": "",
+        "plain": "text",
+    }
+
+    def get_semantic_tokens(self, text: str, show_skipped: bool = False) -> Dict[str, Any]:
+        tokens = self.tokenize(text, show_skipped=True)
+        semantic_tokens = []
+        for tok in tokens:
+            if tok.skip and not show_skipped:
+                continue
+            cat = self._token_category(tok)
+            scope = self._LSP_SCOPES.get(cat, "source")
+            vs_type = self._VS_CODE_TOKEN_TYPES.get(cat, "text")
+            semantic_tokens.append({
+                "tokenType": vs_type,
+                "languageScope": scope,
+                "category": cat,
+                "startLine": tok.start.line,
+                "startCol": tok.start.column,
+                "endLine": tok.end.line,
+                "endCol": tok.end.column,
+                "startOffset": tok.start.offset,
+                "endOffset": tok.end.offset,
+                "text": tok.value,
+                "skip": tok.skip,
+            })
+        return {
+            "version": 1,
+            "tokenCount": len(semantic_tokens),
+            "tokens": semantic_tokens,
+        }
+
+    def get_semantic_tokens_delta_encoded(self, text: str, show_skipped: bool = False) -> Dict[str, Any]:
+        tokens = self.tokenize(text, show_skipped=True)
+        data = []
+        prev_line = 0
+        prev_col = 0
+        token_types_list: List[str] = []
+        token_modifiers_list: List[str] = []
+        type_idx_map: Dict[str, int] = {}
+
+        for tok in tokens:
+            if tok.skip and not show_skipped:
+                continue
+            cat = self._token_category(tok)
+            vs_type = self._VS_CODE_TOKEN_TYPES.get(cat, "text")
+            if vs_type not in type_idx_map:
+                type_idx_map[vs_type] = len(token_types_list)
+                token_types_list.append(vs_type)
+
+            delta_line = tok.start.line - 1 - prev_line
+            if delta_line == 0:
+                delta_start_char = tok.start.column - 1 - prev_col
+            else:
+                delta_start_char = tok.start.column - 1
+            token_len = tok.end.offset - tok.start.offset
+            token_type_idx = type_idx_map[vs_type]
+            token_mod = 0
+
+            data.extend([delta_line, delta_start_char, token_len, token_type_idx, token_mod])
+            prev_line = tok.start.line - 1
+            prev_col = tok.start.column - 1
+
+        return {
+            "version": 1,
+            "data": data,
+            "tokenTypes": token_types_list,
+            "tokenModifiers": token_modifiers_list,
+        }
 
 
 class LexerGenerator:
@@ -927,7 +1014,7 @@ def main() -> None:
     parser.add_argument('-s', '--source', required=True, help='Path to source file to tokenize')
     parser.add_argument('--show-skipped', action='store_true', help='Show skipped tokens (whitespace, comments)')
     parser.add_argument('--streaming', action='store_true', help='Use streaming tokenization')
-    parser.add_argument('--output', choices=['table', 'json', 'both', 'ansi', 'html'], default='table',
+    parser.add_argument('--output', choices=['table', 'json', 'both', 'ansi', 'html', 'lsp', 'lsp-delta'], default='table',
                         help='Output format (default: table)')
     parser.add_argument('-o', '--output-file', help='Write output to file (for json/html formats)')
     parser.add_argument('--debug', action='store_true', help='Show rule matching debug info')
@@ -986,6 +1073,16 @@ def main() -> None:
                 print(f"HTML output written to: {args.output_file}")
             else:
                 print(html_output)
+        elif args.output == 'lsp':
+            with open(args.source, 'r', encoding='utf-8') as f:
+                source_text = f.read()
+            lsp_result = lexer.get_semantic_tokens(source_text, show_skipped=args.show_skipped)
+            print(json.dumps(lsp_result, indent=2, ensure_ascii=False))
+        elif args.output == 'lsp-delta':
+            with open(args.source, 'r', encoding='utf-8') as f:
+                source_text = f.read()
+            lsp_result = lexer.get_semantic_tokens_delta_encoded(source_text, show_skipped=args.show_skipped)
+            print(json.dumps(lsp_result, indent=2, ensure_ascii=False))
 
     except LexError as e:
         with open(args.source, 'r', encoding='utf-8') as f:
