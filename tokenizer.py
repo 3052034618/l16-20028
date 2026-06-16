@@ -599,6 +599,51 @@ class Tokenizer:
 
         return steps
 
+    @staticmethod
+    def format_debug_steps(steps: List[Dict[str, Any]]) -> str:
+        lines = []
+        lines.append("=" * 80)
+        lines.append("  LEXER DEBUG - Rule Matching Details")
+        lines.append("=" * 80)
+        for i, step in enumerate(steps):
+            pos = step["position"]
+            winner = step["winner"]
+            reason = step.get("reason", "")
+            error = step.get("error", "")
+            candidates = step["candidates"]
+
+            lines.append("")
+            lines.append(f"  Step {i + 1}  at Line {pos['line']}, Col {pos['column']} (offset {pos['offset']})")
+            lines.append(f"  Char: {repr(step.get('char', ''))}")
+
+            if len(candidates) > 0:
+                lines.append(f"  Candidates ({len(candidates)}):")
+                for j, c in enumerate(candidates):
+                    mark = " <-- WINNER" if winner and c["rule_name"] == winner["rule_name"] else ""
+                    skip_marker = " [SKIP]" if c.get("skip") else ""
+                    lines.append(
+                        f"    {j + 1}. {c['rule_name']:<20} "
+                        f"len={c['match_length']:<3} pri={c['priority']:<4}"
+                        f"{skip_marker}"
+                        f"  match={repr(c['matched_text'])}"
+                        f"{mark}"
+                    )
+
+            if winner:
+                skip_marker = " [SKIP]" if winner.get("skip") else ""
+                lines.append(f"  Selected: {winner['rule_name']} = {repr(winner['matched_text'])}{skip_marker}")
+                lines.append(f"  Reason:   {reason}")
+            elif error:
+                lines.append(f"  ERROR: {error}")
+
+            lines.append(f"  {'─' * 76}")
+
+        lines.append("")
+        return "\n".join(lines)
+
+    def print_debug(self, steps: List[Dict[str, Any]]) -> None:
+        print(self.format_debug_steps(steps))
+
     def tokenize_incremental(self, old_text: str, new_text: str,
                              change_start: int, change_end_old: int,
                              change_end_new: int,
@@ -1030,7 +1075,7 @@ def main() -> None:
         if args.debug:
             try:
                 steps = lexer.tokenize_debug(source_text, show_skipped=args.show_skipped)
-                print(json.dumps(steps, indent=2, ensure_ascii=False, default=str))
+                lexer.print_debug(steps)
             except LexError as e:
                 print(format_lex_error(e, source_text), file=sys.stderr)
                 exit(1)
