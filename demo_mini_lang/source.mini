@@ -1,0 +1,51 @@
+// MiniLang - A tiny programming language demo
+// This file demonstrates all features of the MiniLang tokenizer
+
+/* ========================
+   Basic variables & types
+   ======================== */
+var x = 42;
+var y = 3.14;
+var hex_num = 0xFF;
+var bin_num = 0b10101010;
+var oct_num = 0o777;
+var name = "hello world";
+var flag = true;
+
+// Arithmetic expressions
+var result = (x + y) * 2 - hex_num / bin_num % 3;
+
+// Comparison & logical operators
+if (x >= 10 and y <= 100) {
+    result = x + 1;
+} else if (x != 0 or flag) {
+    result = 0;
+}
+
+// While loop
+var i = 0;
+while (i < 10) {
+    i = i + 1;
+}
+
+// Function definition
+func add(a, b) -> int {
+    return a + b;
+}
+
+// Nested function calls
+var sum = add(add(1, 2), add(3, 4));
+
+/* Block comment
+   spanning multiple
+   lines */
+var z = 99;
+
+// Keyword vs identifier conflict
+var if_var = 1;        // "if_var" is an identifier, not the "if" keyword
+var func_name = 2;     // "func_name" is an identifier
+var return_value = 3;  // "return_value" is an identifier
+
+// Arrow operator vs minus + greater-than
+var ptr = nil;
+var value = ptr -> data;

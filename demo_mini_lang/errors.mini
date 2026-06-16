@@ -1,0 +1,9 @@
+// Error sample 1: illegal character
+var price = 100$;
+
+// Error sample 2: unclosed string
+var msg = "this string has no end;
+
+// Error sample 3: unclosed block comment
+/* This comment never ends...
+   ...because we forgot to close it

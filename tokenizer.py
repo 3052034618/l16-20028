@@ -1,7 +1,11 @@
 import re
 import json
 import os
-from typing import List, Tuple, Optional, Generator, Union, Callable, Dict, Any
+import sys
+import io
+import html
+import tomllib
+from typing import List, Tuple, Optional, Generator, Union, Callable, Dict, Any, Set
 from dataclasses import dataclass, field, asdict
 
 
@@ -81,7 +85,16 @@ class LexRule:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> 'LexRule':
+    def from_dict(cls, data: Dict[str, Any], index: int = -1) -> 'LexRule':
+        idx_info = f" (rule #{index + 1})" if index >= 0 else ""
+        if "name" not in data:
+            raise ValueError(f"Missing required field 'name' in rule{idx_info}")
+        if "pattern" not in data:
+            raise ValueError(f"Missing required field 'pattern' in rule '{data.get('name', '?')}'{idx_info}")
+        try:
+            re.compile(data["pattern"])
+        except re.error as e:
+            raise ValueError(f"Invalid regex pattern in rule '{data['name']}'{idx_info}: {e}")
         flags = data.get("flags", 0)
         if isinstance(flags, list):
             flag_val = 0
@@ -481,6 +494,280 @@ class Tokenizer:
     def print_tokens(self, tokens: List[Token]) -> None:
         print(self.format_tokens(tokens))
 
+    def tokenize_debug(self, text: str, show_skipped: bool = False) -> List[Dict[str, Any]]:
+        steps = []
+        pos = 0
+        n = len(text)
+        current_pos = Position()
+        self.set_source_text(text)
+
+        while pos < n:
+            candidates = []
+            for rule in self._rules:
+                match = rule.compiled.match(text, pos)
+                if match:
+                    mt = match.group(0)
+                    candidates.append({
+                        "rule_name": rule.name,
+                        "pattern": rule.pattern,
+                        "priority": rule.priority,
+                        "skip": rule.skip,
+                        "matched_text": mt,
+                        "match_length": len(mt),
+                    })
+
+            result = self._try_match(text, pos, text_is_complete=True)
+
+            if result is None:
+                step = {
+                    "position": {"line": current_pos.line, "column": current_pos.column, "offset": pos},
+                    "char": text[pos],
+                    "candidates": candidates,
+                    "winner": None,
+                    "reason": "no_match",
+                    "error": f"No rule matches character {repr(text[pos])}",
+                }
+                steps.append(step)
+                error = LexError("Unexpected character", current_pos.copy(), text[pos], source_text=text, error_type="unexpected_char")
+                raise error
+
+            rule, matched_text, new_pos, _, is_unclosed = result
+
+            if is_unclosed:
+                reason_detail = "unclosed_token"
+                if rule.pattern.startswith(r'/\*'):
+                    reason_detail = "unclosed_comment"
+                elif rule.pattern.startswith('"') or rule.pattern.startswith("'"):
+                    reason_detail = "unclosed_string"
+                step = {
+                    "position": {"line": current_pos.line, "column": current_pos.column, "offset": pos},
+                    "char": text[pos],
+                    "candidates": candidates,
+                    "winner": {
+                        "rule_name": rule.name,
+                        "pattern": rule.pattern,
+                        "priority": rule.priority,
+                        "skip": rule.skip,
+                        "matched_text": matched_text,
+                        "match_length": len(matched_text),
+                    },
+                    "reason": reason_detail,
+                    "error": f"Unclosed token: {rule.name}",
+                }
+                steps.append(step)
+                if rule.pattern.startswith(r'/\*'):
+                    raise LexError("Unclosed multi-line comment", current_pos.copy(), matched_text[0], source_text=text, error_type="unclosed_comment")
+                elif rule.pattern.startswith('"') or rule.pattern.startswith("'"):
+                    raise LexError("Unclosed string literal", current_pos.copy(), matched_text[0], source_text=text, error_type="unclosed_string")
+                else:
+                    raise LexError("Unclosed token", current_pos.copy(), matched_text[0], source_text=text, error_type="unexpected_char")
+
+            winner_info = {
+                "rule_name": rule.name,
+                "pattern": rule.pattern,
+                "priority": rule.priority,
+                "skip": rule.skip,
+                "matched_text": matched_text,
+                "match_length": len(matched_text),
+            }
+
+            other_longest = [c for c in candidates if c["match_length"] == len(matched_text) and c["rule_name"] != rule.name]
+            if other_longest:
+                reason = f"longest_match_then_priority: length={len(matched_text)}, winner priority={rule.priority} beats {', '.join(f'{c['rule_name']}(pri={c['priority']})' for c in other_longest)}"
+            elif len(matched_text) > 1 and any(c["match_length"] < len(matched_text) for c in candidates):
+                shorter = [c for c in candidates if c["match_length"] < len(matched_text)]
+                reason = f"longest_match: length={len(matched_text)} beats {', '.join(f'{c['rule_name']}(len={c['match_length']})' for c in shorter)}"
+            elif len(candidates) == 1:
+                reason = "only_match"
+            else:
+                reason = "matched"
+
+            start_pos = current_pos.copy()
+            current_pos.advance(matched_text)
+            end_pos = current_pos.copy()
+
+            step = {
+                "position": {"line": start_pos.line, "column": start_pos.column, "offset": pos},
+                "char": text[pos],
+                "candidates": candidates,
+                "winner": winner_info,
+                "reason": reason,
+            }
+            steps.append(step)
+
+            pos = new_pos
+
+        return steps
+
+    def tokenize_incremental(self, old_text: str, new_text: str,
+                             change_start: int, change_end_old: int,
+                             change_end_new: int,
+                             old_tokens: List[Token],
+                             show_skipped: bool = False) -> List[Token]:
+        def _find_safe_rescan_start(text: str, change_start: int, tokens: List[Token]) -> int:
+            if not tokens:
+                return 0
+            for tok in reversed(tokens):
+                if tok.start.offset < change_start:
+                    if tok.start.offset == 0:
+                        return 0
+                    prev_offset = tok.start.offset
+                    line_starts = []
+                    offset = 0
+                    for line in text.splitlines(True):
+                        line_starts.append(offset)
+                        offset += len(line)
+                    for i, ls in enumerate(line_starts):
+                        if ls == prev_offset:
+                            if i > 0:
+                                return line_starts[i - 1]
+                            return 0
+                    return prev_offset
+            return 0
+
+        def _find_affected_end(new_text: str, change_end_new: int) -> int:
+            nl_pos = new_text.find('\n', change_end_new)
+            if nl_pos == -1:
+                return len(new_text)
+            return nl_pos + 1
+
+        if old_text == new_text:
+            return old_tokens
+
+        rescan_start = _find_safe_rescan_start(old_text, change_start, old_tokens)
+        rescan_end = _find_affected_end(new_text, change_end_new)
+
+        before_tokens = []
+        for tok in old_tokens:
+            if tok.end.offset <= rescan_start:
+                before_tokens.append(tok)
+            else:
+                break
+
+        rescan_text = new_text[rescan_start:rescan_end]
+        rescan_tokens = self.tokenize(rescan_text, show_skipped=show_skipped)
+
+        for tok in rescan_tokens:
+            tok.start = Position(
+                line=tok.start.line,
+                column=tok.start.column,
+                offset=tok.start.offset + rescan_start
+            )
+            tok.end = Position(
+                line=tok.end.line,
+                column=tok.end.column,
+                offset=tok.end.offset + rescan_start
+            )
+
+        after_tokens = []
+        for tok in old_tokens:
+            if tok.start.offset >= rescan_end:
+                after_tokens.append(tok)
+
+        return before_tokens + rescan_tokens + after_tokens
+
+    @staticmethod
+    def _token_category(tok: Token) -> str:
+        t = tok.type
+        if t.startswith("KW_"):
+            return "keyword"
+        if t == "STRING":
+            return "string"
+        if t.startswith("NUMBER_"):
+            return "number"
+        if t.startswith("OP_") or t in ("ARROW", "SPREAD"):
+            return "operator"
+        if t in ("LPAREN", "RPAREN", "LBRACE", "RBRACE", "LBRACKET", "RBRACKET"):
+            return "delimiter"
+        if t in ("COMMA", "SEMICOLON", "DOT", "OP_COLON", "OP_QUESTION"):
+            return "punctuation"
+        if t == "IDENTIFIER":
+            return "identifier"
+        if tok.skip:
+            if "comment" in t.lower() or tok.value.startswith("//") or tok.value.startswith("/*"):
+                return "comment"
+            return "whitespace"
+        return "plain"
+
+    _ANSI_STYLES: Dict[str, str] = {
+        "keyword": "\033[1;35m",
+        "string": "\033[0;32m",
+        "number": "\033[0;33m",
+        "operator": "\033[0;36m",
+        "delimiter": "\033[0;36m",
+        "punctuation": "\033[0;37m",
+        "identifier": "\033[0;37m",
+        "comment": "\033[0;90m",
+        "whitespace": "\033[0;90m",
+        "plain": "\033[0;37m",
+    }
+    _ANSI_RESET = "\033[0m"
+
+    def format_ansi(self, tokens: List[Token]) -> str:
+        parts = []
+        for tok in tokens:
+            cat = self._token_category(tok)
+            style = self._ANSI_STYLES.get(cat, self._ANSI_STYLES["plain"])
+            parts.append(f"{style}{tok.value}{self._ANSI_RESET}")
+        return "".join(parts)
+
+    def print_ansi(self, tokens: List[Token]) -> None:
+        print(self.format_ansi(tokens))
+
+    _HTML_STYLES: Dict[str, str] = {
+        "keyword": "color: #c678dd; font-weight: bold;",
+        "string": "color: #98c379;",
+        "number": "color: #d19a66;",
+        "operator": "color: #56b6c2;",
+        "delimiter": "color: #56b6c2;",
+        "punctuation": "color: #abb2bf;",
+        "identifier": "color: #e06c75;",
+        "comment": "color: #5c6370; font-style: italic;",
+        "whitespace": "",
+        "plain": "color: #abb2bf;",
+    }
+
+    def format_html(self, tokens: List[Token], title: str = "Tokenized Source",
+                    standalone: bool = True) -> str:
+        body_parts = []
+        for tok in tokens:
+            cat = self._token_category(tok)
+            style = self._HTML_STYLES.get(cat, self._HTML_STYLES["plain"])
+            escaped = html.escape(tok.value)
+            if style:
+                body_parts.append(f'<span style="{style}">{escaped}</span>')
+            else:
+                body_parts.append(escaped)
+
+        body = "".join(body_parts)
+        if not standalone:
+            return body
+
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>{html.escape(title)}</title>
+<style>
+  body {{ background: #282c34; color: #abb2bf; font-family: 'Consolas', 'Monaco', monospace; font-size: 14px; padding: 20px; margin: 0; }}
+  pre {{ margin: 0; line-height: 1.5; tab-size: 4; }}
+  .legend {{ margin-bottom: 16px; padding: 10px; background: #21252b; border-radius: 6px; }}
+  .legend span {{ margin-right: 16px; font-size: 12px; }}
+</style>
+</head>
+<body>
+<div class="legend">
+<span style="color:#c678dd;font-weight:bold">&#9632; keyword</span>
+<span style="color:#98c379">&#9632; string</span>
+<span style="color:#d19a66">&#9632; number</span>
+<span style="color:#56b6c2">&#9632; operator</span>
+<span style="color:#e06c75">&#9632; identifier</span>
+<span style="color:#5c6370;font-style:italic">&#9632; comment</span>
+</div>
+<pre>{body}</pre>
+</body>
+</html>"""
+
 
 class LexerGenerator:
     def __init__(self):
@@ -493,28 +780,97 @@ class LexerGenerator:
     def add_skip_rule(self, pattern: str, priority: int = 0, flags: int = 0) -> None:
         self.rules.append(LexRule("__SKIP__", pattern, priority, True, flags))
 
+    @staticmethod
+    def _detect_format(filepath: str) -> str:
+        ext = os.path.splitext(filepath)[1].lower()
+        fmt_map = {'.json': 'json', '.yaml': 'yaml', '.yml': 'yaml', '.toml': 'toml'}
+        if ext in fmt_map:
+            return fmt_map[ext]
+        raise ValueError(
+            f"Unsupported rules file format: '{ext}'. "
+            f"Supported formats: .json, .yaml/.yml, .toml"
+        )
+
+    @staticmethod
+    def _parse_rules_data(data: Any, filepath: str) -> List[Dict[str, Any]]:
+        if not isinstance(data, dict):
+            raise ValueError(f"Rules file '{filepath}': top-level must be a mapping/dict")
+        if "rules" not in data:
+            raise ValueError(f"Rules file '{filepath}': missing required 'rules' key")
+        rules_data = data["rules"]
+        if not isinstance(rules_data, list):
+            raise ValueError(f"Rules file '{filepath}': 'rules' must be a list/array")
+        return rules_data
+
+    def _load_rules_from_data(self, rules_data: List[Dict[str, Any]], filepath: str) -> None:
+        self.rules = []
+        errors = []
+        for i, rule_data in enumerate(rules_data):
+            if not isinstance(rule_data, dict):
+                errors.append(f"  Rule #{i + 1}: expected a mapping/dict, got {type(rule_data).__name__}")
+                continue
+            try:
+                rule = LexRule.from_dict(rule_data, index=i)
+                self.rules.append(rule)
+            except ValueError as e:
+                errors.append(f"  Rule #{i + 1} ('{rule_data.get('name', '?')}'): {e}")
+        if errors:
+            header = f"Errors loading rules from '{filepath}':\n"
+            raise ValueError(header + "\n".join(errors))
+
     def load_rules_from_file(self, filepath: str) -> None:
         if not os.path.exists(filepath):
             raise FileNotFoundError(f"Rules file not found: {filepath}")
 
-        with open(filepath, 'r', encoding='utf-8') as f:
-            data = json.load(f)
+        fmt = self._detect_format(filepath)
 
-        if "rules" not in data:
-            raise ValueError("Invalid rules file: missing 'rules' key")
+        try:
+            if fmt == 'json':
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+            elif fmt == 'yaml':
+                try:
+                    import yaml
+                except ImportError:
+                    raise ImportError("PyYAML is required for .yaml/.yml rules files. Install: pip install pyyaml")
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    data = yaml.safe_load(f)
+            elif fmt == 'toml':
+                with open(filepath, 'rb') as f:
+                    data = tomllib.load(f)
+            else:
+                raise ValueError(f"Unsupported format: {fmt}")
+        except (json.JSONDecodeError, ValueError) as e:
+            raise ValueError(f"Failed to parse '{filepath}' as {fmt.upper()}: {e}")
+        except ImportError:
+            raise
+        except Exception as e:
+            if fmt == 'yaml':
+                raise ValueError(f"Failed to parse '{filepath}' as YAML: {e}")
+            raise ValueError(f"Failed to read '{filepath}': {e}")
 
-        self.rules = []
-        for rule_data in data["rules"]:
-            rule = LexRule.from_dict(rule_data)
-            self.rules.append(rule)
+        rules_data = self._parse_rules_data(data, filepath)
+        self._load_rules_from_data(rules_data, filepath)
 
     def save_rules_to_file(self, filepath: str, metadata: Optional[Dict[str, Any]] = None) -> None:
+        fmt = self._detect_format(filepath)
         data = {
             "metadata": metadata or {"name": "lexer_rules", "version": "1.0"},
             "rules": [rule.to_dict() for rule in self.rules]
         }
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+
+        if fmt == 'json':
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        elif fmt == 'yaml':
+            try:
+                import yaml
+            except ImportError:
+                raise ImportError("PyYAML is required for .yaml/.yml output. Install: pip install pyyaml")
+            with open(filepath, 'w', encoding='utf-8') as f:
+                yaml.dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        elif fmt == 'toml':
+            raise ValueError("TOML output is not supported (TOML does not easily support mixed-type arrays). Use .json or .yaml instead.")
 
     def generate(self) -> Tokenizer:
         return Tokenizer(self.rules)
@@ -553,20 +909,28 @@ def tokenize_file(source_file: str, rules_file: str, show_skipped: bool = False,
 
 def main() -> None:
     import argparse
-    import sys
-    import io
 
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
-    parser = argparse.ArgumentParser(description='Lexer Generator - Tokenize source code with custom rules')
-    parser.add_argument('-r', '--rules', required=True, help='Path to JSON rules file')
+    parser = argparse.ArgumentParser(
+        description='Lexer Generator - Tokenize source code with custom rules',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+  python tokenizer.py -r rules.json -s source.calc
+  python tokenizer.py -r rules.yaml -s source.calc --output ansi
+  python tokenizer.py -r rules.toml -s source.calc --output html -o highlight.html
+  python tokenizer.py -r rules.json -s source.calc --debug
+  python tokenizer.py -r rules.json -s source.calc --show-skipped --output json
+""")
+    parser.add_argument('-r', '--rules', required=True, help='Path to rules file (.json, .yaml, .yml, .toml)')
     parser.add_argument('-s', '--source', required=True, help='Path to source file to tokenize')
     parser.add_argument('--show-skipped', action='store_true', help='Show skipped tokens (whitespace, comments)')
     parser.add_argument('--streaming', action='store_true', help='Use streaming tokenization')
-    parser.add_argument('--output', choices=['table', 'json', 'both'], default='table',
+    parser.add_argument('--output', choices=['table', 'json', 'both', 'ansi', 'html'], default='table',
                         help='Output format (default: table)')
-    parser.add_argument('-o', '--output-file', help='Write JSON output to file')
+    parser.add_argument('-o', '--output-file', help='Write output to file (for json/html formats)')
+    parser.add_argument('--debug', action='store_true', help='Show rule matching debug info')
 
     args = parser.parse_args()
 
@@ -576,6 +940,15 @@ def main() -> None:
         with open(args.source, 'r', encoding='utf-8') as f:
             source_text = f.read()
 
+        if args.debug:
+            try:
+                steps = lexer.tokenize_debug(source_text, show_skipped=args.show_skipped)
+                print(json.dumps(steps, indent=2, ensure_ascii=False, default=str))
+            except LexError as e:
+                print(format_lex_error(e, source_text), file=sys.stderr)
+                exit(1)
+            return
+
         if args.streaming:
             def stream_gen():
                 for i in range(0, len(source_text), 1024):
@@ -584,25 +957,46 @@ def main() -> None:
         else:
             tokens = lexer.tokenize(source_text, show_skipped=args.show_skipped)
 
-        if args.output in ['table', 'both']:
+        if args.output == 'table':
             lexer.print_tokens(tokens)
-
-        if args.output in ['json', 'both']:
+        elif args.output == 'json':
             json_output = json.dumps([tok.to_dict() for tok in tokens], indent=2, ensure_ascii=False)
             if args.output_file:
                 with open(args.output_file, 'w', encoding='utf-8') as f:
                     f.write(json_output)
-                print(f"\nJSON output written to: {args.output_file}")
-            elif args.output == 'json':
+                print(f"JSON output written to: {args.output_file}")
+            else:
                 print(json_output)
+        elif args.output == 'both':
+            lexer.print_tokens(tokens)
+            json_output = json.dumps([tok.to_dict() for tok in tokens], indent=2, ensure_ascii=False)
+            if args.output_file:
+                with open(args.output_file, 'w', encoding='utf-8') as f:
+                    f.write(json_output)
+                print(f"JSON output written to: {args.output_file}")
+            else:
+                print(json_output)
+        elif args.output == 'ansi':
+            lexer.print_ansi(tokens)
+        elif args.output == 'html':
+            html_output = lexer.format_html(tokens, title=os.path.basename(args.source))
+            if args.output_file:
+                with open(args.output_file, 'w', encoding='utf-8') as f:
+                    f.write(html_output)
+                print(f"HTML output written to: {args.output_file}")
+            else:
+                print(html_output)
 
     except LexError as e:
         with open(args.source, 'r', encoding='utf-8') as f:
             source_text = f.read()
-        print(format_lex_error(e, source_text))
+        print(format_lex_error(e, source_text), file=sys.stderr)
+        exit(1)
+    except (FileNotFoundError, ValueError, ImportError) as e:
+        print(f"Error: {e}", file=sys.stderr)
         exit(1)
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"Error: {e}", file=sys.stderr)
         exit(1)
 
 
