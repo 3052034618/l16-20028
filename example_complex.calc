@@ -1,0 +1,131 @@
+// Advanced Calculator Language - Complex Example
+// This file demonstrates various complex lexical scenarios
+
+/*
+ * Multi-line comment at the top
+ * Can span multiple lines
+ * With special characters: !@#$%^&*()
+ */
+
+// === 1. Keyword vs Identifier Conflict Tests ===
+class class {
+    var if = true;
+    func else(x) {
+        return x > 0;
+    }
+}
+
+interface MyInterface {
+    func doSomething();
+}
+
+class Child extends class implements MyInterface {
+    var for = 42;
+    var while = "looping";
+
+    func Child() {
+        super();
+        this.for = 100;
+    }
+}
+
+// === 2. Different Number Bases ===
+func testNumbers() {
+    var decimal = 12345;
+    var hex = 0xFF;
+    var hexLower = 0xa1b2c3;
+    var binary = 0b10101010;
+    var binary2 = 0B11110000;
+    var octal = 0o777;
+    var octal2 = 0O123;
+
+    var float1 = 3.14159;
+    var float2 = .5;
+    var float3 = 1e10;
+    var float4 = 2.5E-3;
+    var float5 = 1.0e+5;
+}
+
+// === 3. Nested Expressions with Complex Operators ===
+func complexExpressions(a, b, c) {
+    var result = (a + b) * c / (d - e);
+    var power = a ** b;
+    var shift = a << 2;
+    var shift2 = b >> 1;
+    var shift3 = c >>> 4;
+
+    var bitwise = a & b | c ^ ~d;
+    var logical = (a && b) || (!c && d);
+
+    var cmp1 = a === b;
+    var cmp2 = a !== b;
+    var cmp3 = a == b;
+    var cmp4 = a != b;
+
+    var ternary = a > b ? a : b;
+    var arrow = (x) => x * 2;
+
+    var spread = [...arr1, ...arr2];
+    var memberAccess = obj.prop.method();
+    var arrayAccess = arr[0][1];
+}
+
+// === 4. Assignment Operators ===
+func assignmentTests(x, y, z) {
+    x += 5;
+    y -= 3;
+    z *= 2;
+    x /= 4;
+    y %= 3;
+
+    x <<= 1;
+    y >>= 2;
+    z >>>= 3;
+
+    x &= y;
+    y |= z;
+    z ^= x;
+
+    x++;
+    y--;
+    ++z;
+    --x;
+}
+
+// === 5. String Literals ===
+func stringTests() {
+    var s1 = "double quoted";
+    var s2 = 'single quoted';
+    var s3 = "with escape: \"quote\" \\backslash\\ \nnewline";
+    var s4 = 'with escape: \'quote\' \\backslash\\';
+    var s5 = "unicode: 中文 日本語 emoji: 😀";
+}
+
+// === 6. Nested Function Calls ===
+func nestedCalls() {
+    return func1(func2(func3(a, b), func4(c)), func5(d, func6(e)));
+}
+
+// === 7. Class Instantiation ===
+func createObjects() {
+    var obj = new ClassName(arg1, arg2);
+    var arr = new Array(10);
+}
+
+// === Main Entry Point ===
+func main() {
+    var calc = new Child();
+    var result = calc.else(10);
+
+    if (result) {
+        return calc.for + calc.while.length;
+    }
+
+    for (var i = 0; i < 10; i++) {
+        while (i > 5) {
+            return i;
+        }
+    }
+
+    return null;
+}

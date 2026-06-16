@@ -1,0 +1,590 @@
+{
+  "metadata": {
+    "name": "advanced_calc_language",
+    "version": "2.0",
+    "description": "Advanced lexer rules for a calculator language with complex features"
+  },
+  "rules": [
+    {
+      "name": "__SKIP__",
+      "pattern": "[ \\t]+",
+      "priority": 0,
+      "skip": true,
+      "flags": 0
+    },
+    {
+      "name": "__SKIP__",
+      "pattern": "//[^\\n]*",
+      "priority": 0,
+      "skip": true,
+      "flags": 0
+    },
+    {
+      "name": "__SKIP__",
+      "pattern": "/\\*[\\s\\S]*?\\*/",
+      "priority": 0,
+      "skip": true,
+      "flags": 0
+    },
+    {
+      "name": "__SKIP__",
+      "pattern": "\\r?\\n",
+      "priority": 0,
+      "skip": true,
+      "flags": 0
+    },
+    {
+      "name": "KW_CLASS",
+      "pattern": "class",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_INTERFACE",
+      "pattern": "interface",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_EXTENDS",
+      "pattern": "extends",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_IMPLEMENTS",
+      "pattern": "implements",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_NEW",
+      "pattern": "new",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_THIS",
+      "pattern": "this",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_SUPER",
+      "pattern": "super",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_IF",
+      "pattern": "if",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_ELSE",
+      "pattern": "else",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_WHILE",
+      "pattern": "while",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_FOR",
+      "pattern": "for",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_RETURN",
+      "pattern": "return",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_FUNC",
+      "pattern": "func",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_VAR",
+      "pattern": "var",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_CONST",
+      "pattern": "const",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_TRUE",
+      "pattern": "true",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_FALSE",
+      "pattern": "false",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "KW_NULL",
+      "pattern": "null",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "IDENTIFIER",
+      "pattern": "[a-zA-Z_][a-zA-Z0-9_]*",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_FLOAT",
+      "pattern": "\\d+\\.\\d+([eE][+-]?\\d+)?",
+      "priority": 100,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_FLOAT",
+      "pattern": "\\.\\d+([eE][+-]?\\d+)?",
+      "priority": 80,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_INT",
+      "pattern": "0[bB][01]+",
+      "priority": 60,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_INT",
+      "pattern": "0[oO][0-7]+",
+      "priority": 60,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_INT",
+      "pattern": "0[xX][0-9a-fA-F]+",
+      "priority": 60,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "NUMBER_INT",
+      "pattern": "\\d+",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "STRING",
+      "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "STRING",
+      "pattern": "'(?:[^'\\\\]|\\\\.)*'",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_SHL",
+      "pattern": "<<=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_SHR",
+      "pattern": ">>=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_USHR",
+      "pattern": ">>>=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_AND",
+      "pattern": "&=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_OR",
+      "pattern": "\\|=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_XOR",
+      "pattern": "\\^=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_PLUS",
+      "pattern": "\\+=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MINUS",
+      "pattern": "-=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MULT",
+      "pattern": "\\*=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_DIV",
+      "pattern": "/=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MOD",
+      "pattern": "%=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_POW",
+      "pattern": "\\*\\*=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_LOGICAL_AND",
+      "pattern": "&&",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_LOGICAL_OR",
+      "pattern": "\\|\\|",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_EQ",
+      "pattern": "==",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_NEQ",
+      "pattern": "!=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_STRICT_EQ",
+      "pattern": "===",
+      "priority": 60,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_STRICT_NEQ",
+      "pattern": "!==",
+      "priority": 60,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_LE",
+      "pattern": "<=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_GE",
+      "pattern": ">=",
+      "priority": 50,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_SHL",
+      "pattern": "<<",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_USHR",
+      "pattern": ">>>",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_SHR",
+      "pattern": ">>",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_POW",
+      "pattern": "\\*\\*",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_INCREMENT",
+      "pattern": "\\+\\+",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_DECREMENT",
+      "pattern": "--",
+      "priority": 40,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_AND",
+      "pattern": "&",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_OR",
+      "pattern": "\\|",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_XOR",
+      "pattern": "\\^",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_BIT_NOT",
+      "pattern": "~",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_LOGICAL_NOT",
+      "pattern": "!",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_LT",
+      "pattern": "<",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_GT",
+      "pattern": ">",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_ASSIGN",
+      "pattern": "=",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_PLUS",
+      "pattern": "\\+",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MINUS",
+      "pattern": "-",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MULT",
+      "pattern": "\\*",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_DIV",
+      "pattern": "/",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_MOD",
+      "pattern": "%",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_QUESTION",
+      "pattern": "\\?",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "OP_COLON",
+      "pattern": ":",
+      "priority": 10,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "LPAREN",
+      "pattern": "\\(",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "RPAREN",
+      "pattern": "\\)",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "LBRACE",
+      "pattern": "\\{",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "RBRACE",
+      "pattern": "\\}",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "LBRACKET",
+      "pattern": "\\[",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "RBRACKET",
+      "pattern": "\\]",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "COMMA",
+      "pattern": ",",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "SEMICOLON",
+      "pattern": ";",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "DOT",
+      "pattern": "\\.",
+      "priority": 0,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "ARROW",
+      "pattern": "=>",
+      "priority": 30,
+      "skip": false,
+      "flags": 0
+    },
+    {
+      "name": "SPREAD",
+      "pattern": "\\.\\.\\.",
+      "priority": 30,
+      "skip": false,
+      "flags": 0
+    }
+  ]
+}

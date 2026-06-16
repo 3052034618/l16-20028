@@ -1,0 +1,6 @@
+// Test file with unclosed string
+func main() {
+    var x = "this string is never closed;
+    var y = 42;
+    return x + y;
+}

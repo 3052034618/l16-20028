@@ -1,0 +1,6 @@
+// Test file with illegal character
+func main() {
+    var x = 42;
+    var y = $invalid;  // This should trigger an error
+    return x + y;
+}

@@ -1,0 +1,7 @@
+// Test file with unclosed multi-line comment
+func main() {
+    var x = 42;
+    /* This comment is never closed
+    var y = 100;
+    return x + y;
+}
